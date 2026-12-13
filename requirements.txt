@@ -1,0 +1,4 @@
+# What the gateway needs to run. Pinned so every machine (your Mac, CI) runs the same versions.
+# Licences: FastAPI (MIT), Uvicorn (BSD-3-Clause).
+fastapi==0.168.0
+uvicorn==0.56.0
