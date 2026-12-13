@@ -2,7 +2,7 @@
 
 An LLM gateway that speaks the OpenAI API format, routes to any provider, records every call, and flags the calls that never happened.
 
-> **Status: Phase 0 (setup).** The project skeleton, tests and CI are in place. There is no gateway yet: the only endpoint is `GET /health`. Next up: Phase 1, the door (`POST /v1/chat/completions`) with a fake provider.
+> **Status: Phase 0 complete (v0.0.1).** The project skeleton, tests, CI (Python 3.12, 3.13 and 3.14) and branch protection are in place. There is no gateway yet: the only endpoint is `GET /health`. Next up: Phase 1, the door (`POST /v1/chat/completions`) with a fake provider.
 
 ---
 
@@ -48,7 +48,7 @@ Apps switch by changing one line: the base URL. The gateway speaks OpenAI's requ
 
 ## Roadmap
 
-- [ ] **Phase 0, setup (in progress):** repo, README, session log, decision log, tests and CI. *Done when a smoke test passes on GitHub Actions on a PR into `staging`.*
+- [x] **Phase 0, setup:** repo, README, session log, decision log, tests and CI. *Met: the smoke tests passed on GitHub Actions on a PR into `staging` (2 passed, 0 warnings), then on the promote PR into `main`. Tagged `v0.0.1`.*
 - [ ] **Phase 1, the core:**
   1. The door: `POST /v1/chat/completions` with a fake provider, a trace ID and one record per call
   2. Streaming, in OpenAI's format (a stream cut halfway is recorded as a failure, never a success)
@@ -68,7 +68,7 @@ Pass marks are written down **before** each piece is run, and failures are repor
 
 ## Running it locally
 
-Requires Python 3.12 or newer (developed on 3.14).
+Requires Python 3.12 or newer. CI tests 3.12, 3.13 and 3.14; developed on 3.14.
 
 ```bash
 python3 -m venv .venv
@@ -89,14 +89,15 @@ LLM-gateway/
 ├── docs/
 │   ├── session-log.md    what each session did, and where it stopped
 │   └── decisions.md      why each choice was made
-├── .github/workflows/    CI: tests on every push and pull request
+├── .github/workflows/    CI: tests on Python 3.12 to 3.14, on every push and pull request
 ├── .env.example          the settings a .env needs (never commit .env)
 └── requirements*.txt     pinned packages
 ```
 
 ## How this repo works
 
-- Branches: `feature/...` into `staging`, then `staging` into `main`. Both are protected: a pull request and green CI are required.
+- Branches: `feature/...` into `staging`, then `staging` into `main`. Both are protected: a pull request and the `tests` check are required, nobody can bypass them (the owner included), and force pushes and branch deletion are blocked.
+- Releases: each finished phase is tagged on `main` (`v0.0.1` = Phase 0).
 - Nothing is pushed until it's proven to work.
 - Secrets live only in `.env`, which is in `.gitignore`. Keys never go in code, logs or chat.
 - Public and generic: no code or data from any workplace.
