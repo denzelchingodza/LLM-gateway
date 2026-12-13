@@ -37,7 +37,19 @@ Newest session at the bottom. Read this first at the start of every session.
 - Built: `gateway/main.py` (health check only), `tests/test_health.py` (2 tests), `pyproject.toml`, pinned requirements, `.env.example`, README, this log, `docs/decisions.md`, CI workflow.
 - MARA's workspace: 2 passed, 0 warnings (after switching the test client's dependency from `httpx` to `httpx2`).
 
+**Phase 0 · Done**
+- Denzel ran the tests on his Mac: 2 passed, 0 warnings. `git status` clean (no `.venv`, `.env` or `__pycache__`).
+- PR #1 into `staging`: CI 2 passed on Python 3.14.10. One CI warning (old Node.js version in `checkout@v4` and `setup-python@v5`) fixed by moving to `checkout@v5` and `setup-python@v6`; rerun 2 passed, 0 warnings.
+- PR #2 `staging` into `main`: CI 2 passed, 0 warnings. Merged.
+- Branch protection on `main` and `staging`: PR required, `tests` check required, no bypassing (owner included), no force pushes or deletion. "Require approvals" left off, since a solo owner can't approve their own PR. Denzel confirmed the settings change on GitHub himself.
+- All four Phase 0 pass marks met.
+
+**Phase 0 wrap-up (same session), on Denzel's review**
+- httpx2 checked for typosquatting: genuine (Pydantic's fork, published by Pydantic's own CI). Evidence in `docs/decisions.md`.
+- README updated to "Phase 0 complete" and the checkbox ticked.
+- CI now tests Python 3.12, 3.13 and 3.14, with a final `tests` job so the required check still works.
+- Pass marks, written before the run: all three Python versions pass; the `tests` check reports on the PR; its log shows it read the combined result of all three versions as `success`.
+- Then tag `v0.0.1` on `main`.
+
 **Next**
-- Denzel runs the tests on his Mac, adds the CI file, commits and pushes the branch, then the PR into `staging`.
-- Turn on branch protection for `main` and `staging` once the CI check exists.
-- Then Phase 1, step 1: the door.
+- Phase 1, step 1: the door. Explain it simply first, then pass marks, then code.

@@ -6,17 +6,22 @@ on:
   pull_request:
 
 jobs:
-  tests:
+  test:
+    name: test (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13", "3.14"]
     steps:
       - name: Check out the code
         uses: actions/checkout@v5
 
-      - name: Set up Python
+      - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v6
         with:
-          python-version: "3.14"
+          python-version: ${{ matrix.python-version }}
           cache: pip
 
       - name: Install packages
@@ -24,3 +29,17 @@ jobs:
 
       - name: Run tests
         run: pytest -v
+
+  # The check branch protection requires. It passes only if every Python version passed.
+  # "if: always()" makes it run (and fail) when a version fails, because GitHub treats a
+  # skipped required check as passing.
+  tests:
+    name: tests
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: All Python versions passed
+        run: |
+          echo "Combined result of all Python versions: ${{ needs.test.result }}"
+          test "${{ needs.test.result }}" = "success"
