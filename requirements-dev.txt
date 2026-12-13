@@ -1,0 +1,5 @@
+# For development and tests only. Licences: pytest (MIT), httpx2 (BSD-3-Clause).
+# httpx2 powers FastAPI's test client (Starlette now warns if the older httpx is used).
+-r requirements.txt
+pytest==9.2.0
+httpx2==2.18.1
