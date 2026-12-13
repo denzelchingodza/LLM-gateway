@@ -36,3 +36,20 @@ Why each choice was made. Newest at the bottom. Each entry: what was decided, wh
 
 - **Decided:** pin exact versions in `requirements.txt` (FastAPI, Uvicorn) and `requirements-dev.txt` (pytest, httpx2). All were checked to have ready-built packages for Python 3.14 on Apple silicon.
 - **httpx2 instead of httpx:** Starlette's test client now warns when the older `httpx` is used and asks for `httpx2` (BSD-3-Clause, maintained by the Pydantic team). Switched so the test run is warning-free.
+
+## 2026-12-13 · httpx2 verified as genuine (not a typosquat)
+
+- **Question (Denzel):** a popular name plus a number is a classic typosquatting trick. Is `httpx2` the real thing?
+- **Evidence, checked independently:**
+  - The real Starlette package's `testclient.py` imports `httpx2` first and warns when only `httpx` is present.
+  - Pydantic's own docs ([httpx2.pydantic.dev](https://httpx2.pydantic.dev/)) describe it as their fork of httpx 0.28.1, with the same public API, and cite Starlette's change (#3291).
+  - PyPI release attestations name the publisher as the `publish.yml` workflow in `pydantic/httpx2`, owned by the `pydantic` GitHub organisation: the package was built and uploaded by Pydantic's own CI.
+  - Arch Linux and Gentoo package it, with upstream `https://github.com/pydantic/httpx2`.
+- **Limit:** the GitHub repo itself wasn't opened directly (no API access from MARA's side); the link is confirmed through PyPI's attestation and the distributions.
+- **Decided:** keep `httpx2`, pinned to an exact version.
+
+## 2026-12-13 · Test Python 3.12 to 3.14 in CI
+
+- **Problem:** `pyproject.toml` says Python 3.12 or newer, but CI only tested 3.14.
+- **Decided:** test 3.12, 3.13 and 3.14, keeping the minimum at 3.12 so more people can use it.
+- **How, and the trap avoided:** a version matrix renames checks to `test (Python 3.12)` and so on, so the required check `tests` would never report and every merge would be blocked. So there are three test jobs plus one final job named `tests` that passes only if all three passed. It runs even when a version fails (`if: always()`), because GitHub counts a skipped required check as passing.
