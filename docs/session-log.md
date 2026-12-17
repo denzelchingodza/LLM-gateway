@@ -67,5 +67,28 @@ Newest session at the bottom. Read this first at the start of every session.
 - Theme: **run contracts**. Repo renamed to `LiteLLM-run-contracts`.
 - Branch: `docs/run-contracts-pivot`. Updated the README, this log, `docs/decisions.md` and the project name in `pyproject.toml`. No code changes; the Phase 0 tests still pass unchanged.
 
-**Next**
+**Next (done below)**
 - Step 1: the run tracker on its own (declare a run, tick off steps, check the deadline), with a fake clock. Explain it simply first, then pass marks, then code.
+
+**README tidy-up (same session)**
+- Denzel asked for no emojis in the docs. The README now uses plain-text diagrams: promised vs happened, the contract checklist, and missing / out of order / stalled side by side.
+
+**Step 1 · The run tracker** (branch `feature/step-1-run-tracker`)
+- Explained first: declare, record, check; three states (IN_PROGRESS, COMPLETE, INCOMPLETE); the fake clock. The key question: if an agent goes silent, nothing calls the tracker, so what notices? Denzel: check the time and raise a message, then "lock the door". That became `sweep()` (the deadline sweeper) and locked verdicts.
+- Pass marks, written before the code:
+  1. All steps before the deadline: COMPLETE
+  2. A step missing when the deadline passes: INCOMPLETE, naming exactly that step
+  3. A step missing before the deadline: still IN_PROGRESS (no false alarm)
+  4. A step at exactly the deadline counts; one second later doesn't
+  5. A retried step is counted once
+  6. A step not in the contract is reported, not dropped
+  7. Each bad request raises its own clear error
+  8. No test uses real time
+  9. Every test can fail: break the code, see red, restore, see green
+- Built: `run_contracts/` (`tracker.py`, `clock.py`, `errors.py`) and `tests/test_tracker.py`. No new packages.
+- Result in MARA's workspace: 43 passed (41 new, 2 from Phase 0).
+- Pass mark 9, checked by planting 11 bugs one at a time. All 11 turned the tests red: the deadline boundary, the deadline maths, retries counted twice, unexpected steps dropped, late steps undoing the verdict, record not judging first, sweep repeating runs, duplicate run IDs allowed, a zero deadline allowed, the missing list always empty, COMPLETE never set. Restored: 43 passed.
+
+**Next**
+- Denzel runs the tests on his Mac, then the PR into `staging` with CI on 3.12 to 3.14.
+- Then step 2: plug the tracker into LiteLLM.
