@@ -53,3 +53,25 @@ Why each choice was made. Newest at the bottom. Each entry: what was decided, wh
 - **Problem:** `pyproject.toml` says Python 3.12 or newer, but CI only tested 3.14.
 - **Decided:** test 3.12, 3.13 and 3.14, keeping the minimum at 3.12 so more people can use it.
 - **How, and the trap avoided:** a version matrix renames checks to `test (Python 3.12)` and so on, so the required check `tests` would never report and every merge would be blocked. So there are three test jobs plus one final job named `tests` that passes only if all three passed. It runs even when a version fails (`if: always()`), because GitHub counts a skipped required check as passing.
+
+## 2026-12-17 · Change of direction: a LiteLLM add-on, not our own gateway
+
+- **Decided (Denzel):** stop building our own gateway. Build only the part that's new, as an add-on that plugs into LiteLLM. Repo renamed from `LLM-gateway` to `LiteLLM-run-contracts`.
+- **Why:**
+  - LiteLLM (open source, MIT, about 61k GitHub stars) already does the plumbing (OpenAI-format proxy, streaming, provider adapters, retries, fallbacks, cost tracking) far better than a solo project could.
+  - In a real company you rarely build the gateway; you extend the one already running. Reading a large codebase, finding its extension points and adding to it without breaking it is the more realistic skill.
+  - The add-on reaches people where they already are.
+- **Theme, to keep features coherent:** *run contracts*. An agent declares its steps, order and deadline; the add-on flags what went missing, out of order or stalled. Features that don't fit this line stay out.
+- **Checked against LiteLLM before deciding** (code at commit `533ae6b`, docs read 2026-12-17):
+  - **Missing steps: kept.** `proxy/hooks/max_iterations_limiter.py` caps calls per session (too many). Nothing checks for too few. Lens Signals use metric thresholds ("at least") or yes/no questions answered by a model, after the fact.
+  - **Out-of-order steps: kept.** Nothing found that checks step order deterministically.
+  - **Stalled runs: kept.** Lens alert rules can flag slow runs; how they treat a run that never ends wasn't confirmed. Stalls share the deadline timer with missing steps anyway.
+  - **Retry double-counting: not a feature.** LiteLLM groups its own retries under one `trace_id`. Agent-side retries are handled by ignoring duplicate steps inside the tracker.
+  - **Cut-off streams: dropped.** LiteLLM already records client disconnects (499), upstream aborts and incomplete streams as failures.
+  - **Run report: shrunk.** LiteLLM session logs and Lens traces already show timelines. Only the "promised vs happened" view is added.
+- **How it plugs in:** a `CustomLogger` callback (runs after every success and failure), its `async_setup_proxy` hook to add a `/runs` endpoint behind LiteLLM key auth, and LiteLLM's existing `x-litellm-session-id` header as the run ID. LiteLLM's iteration limiter is the model for shared state across servers (in-memory plus Redis).
+- **Hardest part, named up front:** callbacks only fire when a call happens. A missing step produces no event, so the add-on needs its own background deadline sweeper.
+- **Superseded entries above:** the `/v1/chat/completions` door, streaming in Phase 1, and the `X-Run-Id` / `X-Step` headers. LiteLLM provides the door and streaming, and the run ID now travels in `x-litellm-session-id`. The declared-runs idea (run ID, expected steps, deadline; learned normal runs later) carries over unchanged.
+- **Still holds:** Python (LiteLLM is Python, so this is now required, not just preferred), pinned versions, CI on 3.12 to 3.14, pass marks before every run.
+- **Rejected:** building our own gateway first and adding LiteLLM support later (weeks spent rebuilding what LiteLLM does better), and a loose bag of extra features without a theme.
+- **Open risk:** LiteLLM changes daily. The add-on will pin a LiteLLM version, and README claims about what LiteLLM does are rechecked before each release.
