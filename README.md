@@ -2,7 +2,7 @@
 
 Run contracts for [LiteLLM](https://github.com/BerriAI/litellm): AI agents declare their steps, their order and a deadline, and this add-on flags the steps that went missing, ran out of order, or stalled.
 
-> **Status: planning the first piece.** Phase 0 (repo, tests, CI on Python 3.12 to 3.14, branch protection) is done and tagged `v0.0.1`. The project then changed direction, from building our own gateway to building an add-on for LiteLLM (see [the decision](docs/decisions.md)). There is no run-contract code yet.
+> **Status: building step 1, the run tracker.** Phase 0 (repo, tests, CI on Python 3.12 to 3.14, branch protection) is done and tagged `v0.0.1`. The project then changed direction, from building our own gateway to building an add-on for LiteLLM (see [the decision](docs/decisions.md)). Step 1 (the run tracker on its own, in pure Python) is in progress.
 
 ---
 
@@ -137,13 +137,17 @@ pip install -r requirements-dev.txt
 pytest                                   # run the tests
 ```
 
-The Phase 0 skeleton (a FastAPI app with a health check in `gateway/`) is still in place and is replaced in step 1.
+The Phase 0 skeleton (a FastAPI app with a health check in `gateway/`) is still in place and is removed in step 2, when LiteLLM replaces it.
 
 ## Project layout
 
 ```
 LiteLLM-run-contracts/
-├── gateway/              Phase 0 skeleton (replaced in step 1)
+├── run_contracts/        the run tracker (step 1): declare, record, check, sweep
+│   ├── tracker.py        the tracker and its reports
+│   ├── clock.py          real clock, and the fake clock tests use
+│   └── errors.py         one named error per kind of bad request
+├── gateway/              Phase 0 skeleton (removed in step 2, when LiteLLM comes in)
 ├── tests/                one test file per piece
 ├── docs/
 │   ├── session-log.md    what each session did, and where it stopped
