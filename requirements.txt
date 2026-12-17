@@ -1,4 +1,6 @@
-# What the gateway needs to run. Pinned so every machine (your Mac, CI) runs the same versions.
-# Licences: FastAPI (MIT), Uvicorn (BSD-3-Clause).
-fastapi==0.168.0
-uvicorn==0.56.0
+# What the add-on needs to run. Pinned so every machine (your Mac, CI) runs the same versions.
+# Licences: LiteLLM (MIT outside its enterprise/ folder, which this project doesn't use), a2a-sdk (Apache-2.0).
+litellm[proxy]==1.114.0
+# LiteLLM 1.114.0's proxy fails at start-up without a2a-sdk installed (it's only listed in its
+# "extra-proxy" extra), so it's pinned here directly instead of pulling in that whole extra.
+a2a-sdk==1.4.1
