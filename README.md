@@ -10,14 +10,21 @@ Run contracts for [LiteLLM](https://github.com/BerriAI/litellm): AI agents decla
 
 AI agents do their work in steps. Sometimes a step silently doesn't happen: no crash, no error, it just gets skipped.
 
-An expense agent is meant to do 5 steps for every claim:
+An expense agent is meant to do 5 steps for every claim. One day a bug makes it skip the policy check:
 
 ```
-1. read receipt      ✅
-2. get amount        ✅
-3. check policy      ❌  skipped by a bug, no error raised
-4. write summary     ✅
-5. send to manager   ✅
+Run 381: expense claim
+
+  promised                  happened
+  ──────────────────        ──────────────────────────────
+  1. read receipt     ───►  done
+  2. get amount       ───►  done
+  3. check policy     ───►  (nothing)    <── no error, nothing logged
+  4. write summary    ───►  done
+  5. send to manager  ───►  done
+
+  What the logs see:     4 calls, 4 successes, 0 errors
+  What really happened:  step 3 never ran
 ```
 
 Every call that did happen succeeded, so every dashboard is green. The manager approves an out-of-policy claim, and nobody finds out until an audit.
@@ -30,10 +37,37 @@ A run contract is a to-do list that checks itself.
 
 1. **Before starting**, the agent declares the run: *"run 381: these 5 steps, in this order, done within 2 minutes."*
 2. **As it works**, every AI call it makes is ticked off against the list.
-3. **When the deadline passes**, anything wrong is flagged:
-   - **Missing:** "run 381: `check policy` never happened"
-   - **Out of order:** "run 381: `write summary` ran before `check policy`"
-   - **Stalled:** "run 381: went quiet after step 2 and never finished"
+3. **When the deadline passes**, anything still open is flagged.
+
+```
+Run 381 contract                      deadline: 2 minutes
+  [x] read receipt
+  [x] get amount
+  [ ] check policy      <── still open when the deadline passes
+  [x] write summary
+  [x] send to manager
+
+  Result: INCOMPLETE, missing "check policy"
+```
+
+It catches three kinds of silent failure:
+
+```
+MISSING
+  promised:  read ─► amount ─► policy ─► summary ─► send
+  happened:  read ─► amount ─► ······ ─► summary ─► send
+                               ^ "policy" never arrived
+
+OUT OF ORDER
+  promised:  read ─► amount ─► policy ─► summary ─► send
+  happened:  read ─► amount ─► summary ─► policy ─► send
+                               ^ "summary" ran before "policy"
+
+STALLED
+  promised:  read ─► amount ─► policy ─► summary ─► send
+  happened:  read ─► amount ─► (silence until the deadline)
+                               ^ the run went quiet after step 2
+```
 
 This is the "dead man's switch" idea from infrastructure monitoring (an alert fires when an expected signal *doesn't* arrive), applied to each step of an agent run.
 
