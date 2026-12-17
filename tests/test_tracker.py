@@ -56,6 +56,7 @@ def _report(status: Status, **changes) -> RunReport:
         late=(),
         unexpected=(),
         repeated=(),
+        failed=(),
         declared_at=DECLARED_AT,
         deadline=DEADLINE,
     )
@@ -180,6 +181,21 @@ def test_sweep_reports_overdue_runs_oldest_deadline_first(clock: FakeClock) -> N
     assert [r.run_id for r in tracker.sweep()] == ["fast", "slow"]
 
 
+def test_run_judged_by_check_is_still_reported_by_the_next_sweep(tracker: RunTracker, clock: FakeClock) -> None:
+    """Found by the step 2 integration test: looking a run up must not swallow its alert."""
+    clock.advance(WITHIN + 1)
+    tracker.check("381")  # judges the run INCOMPLETE before the sweeper gets to it
+
+    assert (tracker.sweep(), tracker.sweep()) == ([_report(Status.INCOMPLETE, missing=EXPENSE_STEPS)], [])
+
+
+def test_run_judged_by_a_late_step_is_still_reported_by_the_next_sweep(tracker: RunTracker, clock: FakeClock) -> None:
+    clock.advance(WITHIN + 1)
+    tracker.record("381", "read receipt")
+
+    assert [r.run_id for r in tracker.sweep()] == ["381"]
+
+
 # Locked verdicts ("lock the door")
 def test_late_step_does_not_undo_incomplete(tracker: RunTracker, clock: FakeClock) -> None:
     clock.advance(WITHIN + 1)
@@ -271,3 +287,45 @@ def test_bad_step_name_raises_invalid_step(tracker: RunTracker, step) -> None:
 def test_fake_clock_refuses_to_go_backwards_or_jump_forever(seconds) -> None:
     with pytest.raises(ValueError, match="only move forward by a finite amount"):
         FakeClock().advance(seconds)
+
+
+# Step 2 decision: only a successful call ticks a step off
+def test_failed_call_does_not_tick_the_step(tracker: RunTracker) -> None:
+    tracker.record_failure("381", "check policy")
+
+    assert tracker.check("381") == _report(Status.IN_PROGRESS, failed=("check policy",))
+
+
+def test_failed_then_successful_retry_ticks_the_step(tracker: RunTracker) -> None:
+    tracker.record_failure("381", "check policy")
+    tracker.record("381", "check policy")
+
+    assert tracker.check("381") == _report(
+        Status.IN_PROGRESS, done=("check policy",), failed=("check policy",)
+    )
+
+
+def test_only_failed_policy_check_leaves_run_incomplete(tracker: RunTracker, clock: FakeClock) -> None:
+    for step in ("read receipt", "get amount", "write summary", "send to manager"):
+        tracker.record("381", step)
+    tracker.record_failure("381", "check policy")
+    tracker.record_failure("381", "check policy")
+    clock.advance(WITHIN + 1)
+
+    assert tracker.check("381") == _report(
+        Status.INCOMPLETE,
+        done=("read receipt", "get amount", "write summary", "send to manager"),
+        missing=("check policy",),
+        failed=("check policy", "check policy"),
+    )
+
+
+def test_failure_for_undeclared_run_raises_unknown_run(tracker: RunTracker) -> None:
+    with pytest.raises(UnknownRun, match="'999' was never declared"):
+        tracker.record_failure("999", "check policy")
+
+
+@pytest.mark.parametrize("step", ["", None])
+def test_failure_with_bad_step_name_raises_invalid_step(tracker: RunTracker, step) -> None:
+    with pytest.raises(InvalidStep, match="step must be a non-empty string"):
+        tracker.record_failure("381", step)

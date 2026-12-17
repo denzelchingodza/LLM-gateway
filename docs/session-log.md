@@ -89,6 +89,24 @@ Newest session at the bottom. Read this first at the start of every session.
 - Result in MARA's workspace: 43 passed (41 new, 2 from Phase 0).
 - Pass mark 9, checked by planting 11 bugs one at a time. All 11 turned the tests red: the deadline boundary, the deadline maths, retries counted twice, unexpected steps dropped, late steps undoing the verdict, record not judging first, sweep repeating runs, duplicate run IDs allowed, a zero deadline allowed, the missing list always empty, COMPLETE never set. Restored: 43 passed.
 
+**Step 1 · Done**
+- PR #9 into `staging` (43 passed on Python 3.12.16, 3.13.18 and 3.14.10, read from the CI logs), PR #10 into `main`, released as `v0.1.0`.
+
+**Step 2 · Plugging into LiteLLM** (branch `feature/step-2-litellm`)
+- Explained first: the front desk (`/runs`), the listener (after every call), the alarm clock (the sweeper), the alert. The golden rule: the add-on must never break an AI call.
+- Decision (Denzel): only a successful call ticks a step off; failed attempts are noted.
+- Checked LiteLLM 1.114.0 against a real proxy before building: where the run ID and step tags land, that `async_setup_proxy` routes get key auth, that `async_close_proxy` runs on shutdown, and that it installs on Python 3.12 to 3.14. Found that its proxy needs `a2a-sdk` to start.
+- Pass marks, written before the code:
+  1. A successful labelled call ticks its step; a failed one is noted under `failed` and doesn't
+  2. `/runs` declares and reads back runs, with clear 400 / 404 / 409 errors, and needs a LiteLLM key
+  3. The background sweeper catches a run that went silent and logs one alert per incomplete run
+  4. Nothing on the call path can break an AI call: undeclared runs, missing labels and our own bugs are logged, and the call still succeeds
+  5. The README's expense agent works end to end through a real proxy, called with the OpenAI SDK, using mock models (no key, no cost)
+  6. Every test can fail: planted bugs are caught
+- Built: `run_contracts/litellm_addon.py`, `tracker.record_failure`, `examples/litellm-config.yaml`, `tests/test_litellm_addon.py`, `tests/test_proxy_integration.py`. Removed the Phase 0 `gateway/` skeleton.
+- The integration test caught a real bug on its first runs on Python 3.12 and 3.14: looking a run up after its deadline swallowed its alert. Fixed in `sweep()`, with a regression test. Details in `docs/decisions.md`.
+- Result in MARA's workspace: 87 passed on Python 3.12, 3.13 and 3.14 (integration tests about 12 seconds, stable over repeated runs). Pass mark 6: 11 bugs planted one at a time, all 11 caught, then restored.
+
 **Next**
 - Denzel runs the tests on his Mac, then the PR into `staging` with CI on 3.12 to 3.14.
-- Then step 2: plug the tracker into LiteLLM.
+- Then step 3: out-of-order and stalled runs.
