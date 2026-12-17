@@ -1,70 +1,95 @@
-# LLM-gateway
+# LiteLLM-run-contracts
 
-An LLM gateway that speaks the OpenAI API format, routes to any provider, records every call, and flags the calls that never happened.
+Run contracts for [LiteLLM](https://github.com/BerriAI/litellm): AI agents declare their steps, their order and a deadline, and this add-on flags the steps that went missing, ran out of order, or stalled.
 
-> **Status: Phase 0 complete (v0.0.1).** The project skeleton, tests, CI (Python 3.12, 3.13 and 3.14) and branch protection are in place. There is no gateway yet: the only endpoint is `GET /health`. Next up: Phase 1, the door (`POST /v1/chat/completions`) with a fake provider.
+> **Status: planning the first piece.** Phase 0 (repo, tests, CI on Python 3.12 to 3.14, branch protection) is done and tagged `v0.0.1`. The project then changed direction, from building our own gateway to building an add-on for LiteLLM (see [the decision](docs/decisions.md)). There is no run-contract code yet.
 
 ---
 
-## What it is
+## The problem
 
-A single checkpoint that every AI request passes through, so nothing about your AI usage happens out of sight.
+AI agents do their work in steps. Sometimes a step silently doesn't happen: no crash, no error, it just gets skipped.
 
-**Without a gateway**, every app talks straight to the AI provider and handles its own errors, retries and logging (or doesn't):
-
-```
- App A ───────────────►
- App B ───────────────►   OpenAI
- App C ───────────────►
-                     (nobody sees the whole picture)
-```
-
-**With a gateway**, apps send requests to the gateway instead, which passes them on and keeps a record:
+An expense agent is meant to do 5 steps for every claim:
 
 ```
- App A ──┐                         ┌──► OpenAI
- App B ──┼──►  ┌──────────────┐ ───┤
- App C ──┘     │   GATEWAY    │    └──► other providers (later)
-               │ records every│
-               │ call, names  │
-               │ every failure│
-               │ and spots    │
-               │ missing calls│
-               └──────┬───────┘
-                      ▼
-               one record per call:
-               who, model, speed, tokens,
-               cost, result, failure reason
+1. read receipt      ✅
+2. get amount        ✅
+3. check policy      ❌  skipped by a bug, no error raised
+4. write summary     ✅
+5. send to manager   ✅
 ```
 
-Apps switch by changing one line: the base URL. The gateway speaks OpenAI's request format, and an adapter per provider translates behind the scenes.
+Every call that did happen succeeded, so every dashboard is green. The manager approves an out-of-policy claim, and nobody finds out until an audit.
 
-## The problems it solves
+Logs record what happened. They can't show what didn't happen, because a skipped step leaves nothing to log.
 
-1. **Where did the money go?** Every call is recorded with its estimated cost, by feature and by user.
-2. **Why did it fail?** Every failure gets a plain category: timeout, rate limited (429), bad or expired key (401), provider down (5xx), input too long, blocked by the provider's safety filter, bad output, or our own spending limit. Nothing fails silently.
-3. **Something never happened, and nobody noticed.** This is the main feature. A job promises its steps up front (for example 11 calls). If only 9 arrive before its deadline, nothing "failed", so ordinary logging misses it. The gateway flags the run as incomplete and names the missing steps.
-4. **Switching models or providers** happens in one place instead of in every app.
+## How it works
+
+A run contract is a to-do list that checks itself.
+
+1. **Before starting**, the agent declares the run: *"run 381: these 5 steps, in this order, done within 2 minutes."*
+2. **As it works**, every AI call it makes is ticked off against the list.
+3. **When the deadline passes**, anything wrong is flagged:
+   - **Missing:** "run 381: `check policy` never happened"
+   - **Out of order:** "run 381: `write summary` ran before `check policy`"
+   - **Stalled:** "run 381: went quiet after step 2 and never finished"
+
+This is the "dead man's switch" idea from infrastructure monitoring (an alert fires when an expected signal *doesn't* arrive), applied to each step of an agent run.
+
+## Where it lives
+
+LiteLLM is an open-source gateway that already sits between apps and AI providers. This project doesn't rebuild it. It plugs into it.
+
+```
+Agent
+  │ 1. declare the run:  POST /runs  (steps, order, deadline)
+  │ 2. every call carries its run ID and step name
+  ▼
+LiteLLM proxy ─────────────────────────► OpenAI, Anthropic, ...
+  │
+  └── run contracts (this add-on)
+        ├── /runs endpoint        where agents declare their runs
+        ├── step tracker          ticks off each call as it goes through
+        ├── deadline sweeper      wakes up on a timer and checks overdue runs
+        └── alerts                missing, out of order, stalled
+```
+
+How it hooks in, using LiteLLM's own extension points:
+
+- **Custom callback:** LiteLLM calls the add-on after every request (success or failure), so it can tick off steps.
+- **Own API route:** LiteLLM lets an add-on register endpoints at start-up, behind LiteLLM's key auth. That's where `/runs` lives.
+- **Run ID:** reuses LiteLLM's existing `x-litellm-session-id` header, so runs line up with LiteLLM's own logs.
+- **Deadline sweeper:** callbacks only fire when a call *happens*. Nothing fires when a call doesn't, so the add-on runs its own background timer. This is the core engineering problem of the project.
+
+## What LiteLLM already does, and what this adds
+
+Checked against LiteLLM's code and docs on 2026-12-17 (commit `533ae6b`). LiteLLM changes daily, so claims are rechecked against a pinned version before each release.
+
+- **Too many calls** is covered: LiteLLM's iteration limiter caps the number of calls per session. This project covers the opposite direction: **too few**.
+- **LiteLLM Lens** (part of LiteLLM Enterprise) analyses agent traces with AI reviewers and flags runs by metric thresholds or yes/no questions answered by a model. Run contracts are deterministic rules, checked live: the same input always gives the same answer, with no model in the loop.
+- **Retries** are grouped by LiteLLM under one trace ID. Retries the agent makes itself are new requests, so the step tracker ignores duplicate steps rather than counting them twice.
+- **Cut-off streams** are already recorded as failures by LiteLLM (client disconnects, upstream aborts, incomplete streams), so this project doesn't duplicate that.
+- **Run timelines** already exist in LiteLLM's session logs and Lens traces. This project only adds the missing view: *promised vs happened*.
 
 ## Roadmap
 
-- [x] **Phase 0, setup:** repo, README, session log, decision log, tests and CI. *Met: the smoke tests passed on GitHub Actions on a PR into `staging` (2 passed, 0 warnings), then on the promote PR into `main`. Tagged `v0.0.1`.*
-- [ ] **Phase 1, the core:**
-  1. The door: `POST /v1/chat/completions` with a fake provider, a trace ID and one record per call
-  2. Streaming, in OpenAI's format (a stream cut halfway is recorded as a failure, never a success)
-  3. The OpenAI adapter, retries and the failure categories
-  4. Declared runs and the **missing calls check**
-  5. A traffic simulator (realistic jobs, planted failures and "forgotten" calls)
-  6. An honest comparison with LiteLLM
-- [ ] **Phase 2, security:** spending and rate limits, personal-data stripping, logs that never store sensitive data
-- [ ] **Phase 3, reliability:** backup provider, pinned model versions, failure alerts
-- [ ] **Later:** learning what a normal run looks like from history (instead of only declared runs); evals before switching models; a small TypeScript dashboard
+- [x] **Phase 0, setup:** repo, README, session log, decision log, tests, CI and branch protection. *Met: tests passed on Python 3.12, 3.13 and 3.14 on GitHub Actions, through PRs into `staging` and then `main`. Tagged `v0.0.1`.*
+- [ ] **Step 1, the run tracker on its own:** declare a run, tick off steps, check it against its deadline. Pure Python, no LiteLLM yet. Tests use a fake clock, so no test depends on real time.
+- [ ] **Step 2, plug into LiteLLM:** the callback and the `/runs` endpoint. Tested with LiteLLM's built-in mock responses, so no API key or spend is needed.
+- [ ] **Step 3, out-of-order and stalled runs.**
+- [ ] **Step 4, simulator and evaluation:** fake agents that skip, reorder and abandon steps on purpose, scored with precision and recall against pass marks written before the run.
+- [ ] **Step 5, multiple servers and release:** shared state (Redis) so it works across several LiteLLM instances, an honest comparison write-up, and possibly offering a feature to LiteLLM itself.
+- [ ] **Later:** learning what a normal run looks like from history, so agents don't have to declare every run.
 
-Pass marks are written down **before** each piece is run, and failures are reported honestly here.
+## How it's tested
 
-## What already exists (and why build this anyway)
-
-[LiteLLM](https://github.com/BerriAI/litellm) (open source, MIT) already does proxying, retries, fallbacks, budgets and cost tracking very well. Hosted options include Portkey, Helicone, Cloudflare AI Gateway and OpenRouter. This project is for learning how gateways work from the inside, and for one feature they don't focus on: detecting calls that should have happened but never did. It will be compared honestly with LiteLLM on the same traffic.
+- **Unit tests:** each piece on its own, in-process, with a fake clock. Run on every push.
+- **Integration tests:** a real LiteLLM proxy with the add-on loaded, mock responses instead of a real provider. Run on every push.
+- **Evaluation:** the simulator plants known failures, so the right answer is known for every run. The detector is scored like a classifier:
+  - **Precision:** of the runs it flagged, how many really had a problem.
+  - **Recall:** of the runs that really had a problem, how many it flagged.
+- Pass marks (for example "recall at least 0.95") are written **before** each run and enforced with assertions, so a worse detector fails CI instead of just printing a lower number.
 
 ## Running it locally
 
@@ -76,15 +101,15 @@ source .venv/bin/activate
 pip install -r requirements-dev.txt
 
 pytest                                   # run the tests
-uvicorn gateway.main:app --reload        # start it, then open http://127.0.0.1:8000/health
 ```
+
+The Phase 0 skeleton (a FastAPI app with a health check in `gateway/`) is still in place and is replaced in step 1.
 
 ## Project layout
 
 ```
-LLM-gateway/
-├── gateway/              the gateway's code
-│   └── main.py           the web app (Phase 0: health check only)
+LiteLLM-run-contracts/
+├── gateway/              Phase 0 skeleton (replaced in step 1)
 ├── tests/                one test file per piece
 ├── docs/
 │   ├── session-log.md    what each session did, and where it stopped
@@ -96,12 +121,12 @@ LLM-gateway/
 
 ## How this repo works
 
-- Branches: `feature/...` into `staging`, then `staging` into `main`. Both are protected: a pull request and the `tests` check are required, nobody can bypass them (the owner included), and force pushes and branch deletion are blocked.
-- Releases: each finished phase is tagged on `main` (`v0.0.1` = Phase 0).
+- Branches: `feature/...` (or `docs/...`) into `staging`, then `staging` into `main`. Both are protected: a pull request and the `tests` check are required, nobody can bypass them (the owner included), and force pushes and branch deletion are blocked.
+- Releases: each finished step is tagged on `main` (`v0.0.1` = Phase 0).
 - Nothing is pushed until it's proven to work.
 - Secrets live only in `.env`, which is in `.gitignore`. Keys never go in code, logs or chat.
 - Public and generic: no code or data from any workplace.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). LiteLLM is a separate project by BerriAI, also MIT outside its `enterprise/` folder; this add-on uses only its open-source parts.

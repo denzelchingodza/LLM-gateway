@@ -1,7 +1,7 @@
 [project]
-name = "llm-gateway"
+name = "litellm-run-contracts"
 version = "0.0.1"
-description = "An LLM gateway that speaks the OpenAI API format, routes to any provider, records every call, and flags the calls that never happened."
+description = "Run contracts for LiteLLM: AI agents declare their steps, order and deadline, and this add-on flags the steps that went missing, ran out of order, or stalled."
 requires-python = ">=3.12"
 license = "MIT"
 

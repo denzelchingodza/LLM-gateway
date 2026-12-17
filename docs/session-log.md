@@ -51,5 +51,21 @@ Newest session at the bottom. Read this first at the start of every session.
 - Pass marks, written before the run: all three Python versions pass; the `tests` check reports on the PR; its log shows it read the combined result of all three versions as `success`.
 - Then tag `v0.0.1` on `main`.
 
-**Next**
+**Next (superseded in session 2)**
 - Phase 1, step 1: the door. Explain it simply first, then pass marks, then code.
+
+## 2026-12-15 to 2026-12-17 · Session 2: studying LiteLLM, change of direction
+
+**Studying LiteLLM** (before building anything)
+- Read LiteLLM's test layout: `unit` (in-process, no network), `integration` (their proxy plus a scripted fake upstream), `e2e` (real providers). A local fake OpenAI server, and record-and-replay of real provider replies that re-records every 24 hours.
+- Took their test-writing rules as ours: prove a test can fail (break the code, see red, restore, see green), compute the expected value by hand inside the test, assert the whole value, name tests after what broke.
+- Read `litellm/rag/` (ingest and query pipelines) and their evals. Their guardrail benchmark computes precision, recall and F1 but asserts nothing, so a worse filter still passes. Ours will assert pass marks.
+
+**Change of direction** (details and evidence in `docs/decisions.md`)
+- LiteLLM already does the gateway plumbing, and its newer features (iteration caps, Lens) come close to our idea. Denzel chose to build an add-on for LiteLLM instead of our own gateway, since extending an existing tool is what real company work looks like.
+- Checked 6 candidate features against LiteLLM's code and docs. Kept: missing steps, out-of-order steps, stalled runs. Folded in: duplicate retries, the "promised vs happened" view. Dropped: cut-off streams (LiteLLM already does it).
+- Theme: **run contracts**. Repo renamed to `LiteLLM-run-contracts`.
+- Branch: `docs/run-contracts-pivot`. Updated the README, this log, `docs/decisions.md` and the project name in `pyproject.toml`. No code changes; the Phase 0 tests still pass unchanged.
+
+**Next**
+- Step 1: the run tracker on its own (declare a run, tick off steps, check the deadline), with a fake clock. Explain it simply first, then pass marks, then code.
