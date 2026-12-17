@@ -75,3 +75,13 @@ Why each choice was made. Newest at the bottom. Each entry: what was decided, wh
 - **Still holds:** Python (LiteLLM is Python, so this is now required, not just preferred), pinned versions, CI on 3.12 to 3.14, pass marks before every run.
 - **Rejected:** building our own gateway first and adding LiteLLM support later (weeks spent rebuilding what LiteLLM does better), and a loose bag of extra features without a theme.
 - **Open risk:** LiteLLM changes daily. The add-on will pin a LiteLLM version, and README claims about what LiteLLM does are rechecked before each release.
+
+## 2026-12-17 · Step 1: how the run tracker judges a run
+
+- **A step at exactly the deadline counts.** Only a time strictly after the deadline is late. A deadline of "within 120 seconds" should include second 120.
+- **Verdicts are locked** (Denzel: "lock the door"). Once a run is COMPLETE or INCOMPLETE, it stays that way. A promised step that arrives after an INCOMPLETE verdict is recorded as **late**; it never flips the run to COMPLETE. A deadline that can be quietly undone isn't a deadline.
+- **Nothing is dropped.** A repeated step (a retry) is counted once and listed under `repeated`. A step that isn't in the contract is listed under `unexpected`. It doesn't count towards completing the run.
+- **The tracker is judged lazily, and swept on a timer.** Every `record` and `check` first judges whether the run is overdue, so a late step can't sneak in on time. A run whose agent went silent makes no calls at all, so `sweep()` exists for a background timer to call (the dead man's switch). Each overdue run is reported by `sweep()` exactly once.
+- **The clock is passed in.** The tracker asks a `Clock` for the time and never reads it directly. Tests use `FakeClock` and jump forward instantly; no test depends on real time. `SystemClock` uses wall-clock (Unix) time rather than a monotonic clock, so that several servers can agree on deadlines later. The trade-off: a system clock change could shift deadlines; revisit when runs are shared across servers.
+- **In memory, single event loop, for now.** Not thread-safe, and finished runs are kept forever. Both are fine for step 1 and get revisited in step 5 (shared state and expiry).
+- **`gateway/` stays until step 2.** Removing the FastAPI skeleton also means changing the requirements, which happens anyway when LiteLLM is added. One swap instead of two.
