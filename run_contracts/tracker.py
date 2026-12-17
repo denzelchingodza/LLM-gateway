@@ -9,6 +9,9 @@ How a run moves:
 Once a run is COMPLETE or INCOMPLETE, its verdict is locked. A step that turns
 up after an INCOMPLETE verdict is recorded as late; it never undoes the verdict.
 
+Only a successful call ticks a step off. A failed call is noted as a failed
+attempt: the step was tried, but it didn't happen.
+
 The tracker only acts when it's called. A run whose agent went silent makes no
 calls, so something has to call sweep() regularly: the deadline sweeper.
 """
@@ -39,6 +42,7 @@ class RunReport:
     late: tuple[str, ...]  # promised steps that arrived after an INCOMPLETE verdict
     unexpected: tuple[str, ...]  # steps that aren't in the contract at all
     repeated: tuple[str, ...]  # steps seen more than once (retries), counted once
+    failed: tuple[str, ...]  # one entry per failed attempt, in the order they failed
     declared_at: float
     deadline: float
 
@@ -54,6 +58,8 @@ class _Run:
     late: list[str] = field(default_factory=list)
     unexpected: list[str] = field(default_factory=list)
     repeated: list[str] = field(default_factory=list)
+    failed: list[str] = field(default_factory=list)
+    alerted: bool = False  # True once sweep() has reported this run as INCOMPLETE
 
     def is_open(self) -> bool:
         return self.status is Status.IN_PROGRESS
@@ -125,6 +131,15 @@ class RunTracker:
                 run.status = Status.COMPLETE
         return self._report(run)
 
+    def record_failure(self, run_id: str, step: str) -> RunReport:
+        """Note a step whose call failed. It does not tick the step off."""
+        if not isinstance(step, str) or not step.strip():
+            raise InvalidStep(f"run {run_id!r}: step must be a non-empty string, got {step!r}")
+        run = self._get(run_id)
+        self._judge_if_due(run)
+        run.failed.append(step)
+        return self._report(run)
+
     def check(self, run_id: str) -> RunReport:
         """The state of one run right now."""
         run = self._get(run_id)
@@ -132,16 +147,20 @@ class RunTracker:
         return self._report(run)
 
     def sweep(self) -> list[RunReport]:
-        """Judge every open run whose deadline has passed.
+        """Judge every open run whose deadline has passed, and report each INCOMPLETE run once.
 
-        Returns only the runs that became INCOMPLETE on this sweep, oldest
-        deadline first, so each overdue run is reported exactly once.
+        A run can also become INCOMPLETE earlier, when record() or check() happens
+        to look at it after its deadline. Those runs haven't been alerted on yet,
+        so they're reported here too. Every INCOMPLETE run is returned by exactly
+        one sweep, oldest deadline first.
         """
-        newly_judged: list[RunReport] = []
+        to_alert: list[RunReport] = []
         for run in sorted(self._runs.values(), key=lambda r: (r.deadline, r.run_id)):
-            if self._judge_if_due(run):
-                newly_judged.append(self._report(run))
-        return newly_judged
+            self._judge_if_due(run)
+            if run.status is Status.INCOMPLETE and not run.alerted:
+                run.alerted = True
+                to_alert.append(self._report(run))
+        return to_alert
 
     def _get(self, run_id: str) -> _Run:
         try:
@@ -171,6 +190,7 @@ class RunTracker:
             late=tuple(run.late),
             unexpected=tuple(run.unexpected),
             repeated=tuple(run.repeated),
+            failed=tuple(run.failed),
             declared_at=run.declared_at,
             deadline=run.deadline,
         )

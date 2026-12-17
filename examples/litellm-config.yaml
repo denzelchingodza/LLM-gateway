@@ -1,0 +1,25 @@
+# A LiteLLM proxy config with run contracts loaded. Start it from the repo root:
+#
+#   PYTHONPATH=. litellm --config examples/litellm-config.yaml
+#
+# "demo-model" answers with a fixed mock reply, so this runs with no API key and no cost.
+
+model_list:
+  - model_name: demo-model
+    litellm_params:
+      model: openai/demo-model
+      api_key: not-a-real-key
+      mock_response: "mock reply"
+
+  # A real model, once OPENAI_API_KEY is set in .env (never in this file):
+  # - model_name: gpt-4o-mini
+  #   litellm_params:
+  #     model: openai/gpt-4o-mini
+  #     api_key: os.environ/OPENAI_API_KEY
+
+litellm_settings:
+  callbacks: run_contracts.litellm_addon.run_contracts
+
+general_settings:
+  # Local-only demo key. Calls and /runs both need it: Authorization: Bearer sk-local-demo
+  master_key: sk-local-demo

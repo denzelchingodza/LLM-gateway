@@ -2,7 +2,7 @@
 
 Run contracts for [LiteLLM](https://github.com/BerriAI/litellm): AI agents declare their steps, their order and a deadline, and this add-on flags the steps that went missing, ran out of order, or stalled.
 
-> **Status: building step 1, the run tracker.** Phase 0 (repo, tests, CI on Python 3.12 to 3.14, branch protection) is done and tagged `v0.0.1`. The project then changed direction, from building our own gateway to building an add-on for LiteLLM (see [the decision](docs/decisions.md)). Step 1 (the run tracker on its own, in pure Python) is in progress.
+> **Status: step 2 done (plugged into LiteLLM), awaiting release.** Phase 0 (repo, tests, CI on Python 3.12 to 3.14, branch protection) is done and tagged `v0.0.1`. The project then changed direction, from building our own gateway to building an add-on for LiteLLM (see [the decision](docs/decisions.md)). Step 1 (the run tracker) is released as `v0.1.0`. Step 2 plugs it into a real LiteLLM proxy.
 
 ---
 
@@ -109,8 +109,8 @@ Checked against LiteLLM's code and docs on 2026-12-17 (commit `533ae6b`). LiteLL
 ## Roadmap
 
 - [x] **Phase 0, setup:** repo, README, session log, decision log, tests, CI and branch protection. *Met: tests passed on Python 3.12, 3.13 and 3.14 on GitHub Actions, through PRs into `staging` and then `main`. Tagged `v0.0.1`.*
-- [ ] **Step 1, the run tracker on its own:** declare a run, tick off steps, check it against its deadline. Pure Python, no LiteLLM yet. Tests use a fake clock, so no test depends on real time.
-- [ ] **Step 2, plug into LiteLLM:** the callback and the `/runs` endpoint. Tested with LiteLLM's built-in mock responses, so no API key or spend is needed.
+- [x] **Step 1, the run tracker on its own:** declare a run, tick off steps, check it against its deadline. Pure Python, no LiteLLM yet. Tests use a fake clock, so no test depends on real time. *Met: all 9 pass marks, 43 tests on Python 3.12 to 3.14, 11 of 11 planted bugs caught. Tagged `v0.1.0`.*
+- [ ] **Step 2, plug into LiteLLM:** the callback and the `/runs` endpoint. Tested with LiteLLM's built-in mock responses, so no API key or spend is needed. *Built and tested; awaiting CI and release.*
 - [ ] **Step 3, out-of-order and stalled runs.**
 - [ ] **Step 4, simulator and evaluation:** fake agents that skip, reorder and abandon steps on purpose, scored with precision and recall against pass marks written before the run.
 - [ ] **Step 5, multiple servers and release:** shared state (Redis) so it works across several LiteLLM instances, an honest comparison write-up, and possibly offering a feature to LiteLLM itself.
@@ -119,7 +119,7 @@ Checked against LiteLLM's code and docs on 2026-12-17 (commit `533ae6b`). LiteLL
 ## How it's tested
 
 - **Unit tests:** each piece on its own, in-process, with a fake clock. Run on every push.
-- **Integration tests:** a real LiteLLM proxy with the add-on loaded, mock responses instead of a real provider. Run on every push.
+- **Integration tests:** a real LiteLLM proxy with the add-on loaded, mock responses instead of a real provider, called with the official OpenAI SDK. Run on every push.
 - **Evaluation:** the simulator plants known failures, so the right answer is known for every run. The detector is scored like a classifier:
   - **Precision:** of the runs it flagged, how many really had a problem.
   - **Recall:** of the runs that really had a problem, how many it flagged.
@@ -134,27 +134,56 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements-dev.txt
 
-pytest                                   # run the tests
+pytest                                                   # unit tests, plus a real LiteLLM proxy with mock models
+PYTHONPATH=. litellm --config examples/litellm-config.yaml   # start a proxy with run contracts loaded
 ```
 
-The Phase 0 skeleton (a FastAPI app with a health check in `gateway/`) is still in place and is removed in step 2, when LiteLLM replaces it.
+LiteLLM is pinned to `1.114.0`. The example config uses a mock model, so it needs no API key.
+
+## Using it from an agent
+
+Declare the run first, then label every AI call with its run and step. Both labels are headers LiteLLM already understands, so the request body stays plain OpenAI format.
+
+```
+POST /runs                                  (needs a LiteLLM key, like any proxy route)
+{"run_id": "381",
+ "steps": ["read receipt", "get amount", "check policy", "write summary", "send to manager"],
+ "within_seconds": 120}
+
+then every AI call carries:
+  x-litellm-session-id: 381                 which run
+  x-litellm-tags: step:check policy         which step
+
+and at any time:
+GET /runs/381                               promised vs happened
+```
+
+With the OpenAI Python SDK, that's `default_headers={"x-litellm-session-id": "381"}` on the client and `extra_headers={"x-litellm-tags": "step:check policy"}` on each call.
+
+What counts:
+
+- Only a **successful** call ticks its step off. A failed call is listed under `failed`: the step was tried, but it didn't happen.
+- Every few seconds (`RUN_CONTRACTS_SWEEP_SECONDS`, default 5) a background sweeper checks deadlines and logs one warning per run that went incomplete, for example: `run '381' incomplete: missing ['check policy'], failed attempts ['check policy']`.
+- The add-on never breaks an AI call. A call for an undeclared run, or one with no step label, still goes through; the problem is logged.
 
 ## Project layout
 
 ```
 LiteLLM-run-contracts/
-├── run_contracts/        the run tracker (step 1): declare, record, check, sweep
-│   ├── tracker.py        the tracker and its reports
+├── run_contracts/
+│   ├── tracker.py        the tracker (step 1): declare, record, check, sweep
+│   ├── litellm_addon.py  the LiteLLM add-on (step 2): /runs, the listener, the sweeper
 │   ├── clock.py          real clock, and the fake clock tests use
 │   └── errors.py         one named error per kind of bad request
-├── gateway/              Phase 0 skeleton (removed in step 2, when LiteLLM comes in)
-├── tests/                one test file per piece
+├── examples/
+│   └── litellm-config.yaml   a proxy config with the add-on loaded and a mock model
+├── tests/                one test file per piece, plus a real-proxy integration test
 ├── docs/
 │   ├── session-log.md    what each session did, and where it stopped
 │   └── decisions.md      why each choice was made
 ├── .github/workflows/    CI: tests on Python 3.12 to 3.14, on every push and pull request
 ├── .env.example          the settings a .env needs (never commit .env)
-└── requirements*.txt     pinned packages
+└── requirements*.txt     pinned packages (LiteLLM 1.114.0)
 ```
 
 ## How this repo works
